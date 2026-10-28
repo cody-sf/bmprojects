@@ -39,6 +39,35 @@ pio run -e <env> -t clean
 | `c6` | Seeed Xiao ESP32-C6 (single strip) |
 | `slut` | Custom SLUT board (7 strips + GPS + rotary encoder) |
 | `codys_bike` | SLUT board on the bike: chevron panel on GPIO 32 (12v 3), frame wrap glow strip on GPIO 33 (12v 2), front-rack 8x32 matrix on GPIO 5 (5 V 1), encoder, no GPS |
+| `flock_body` | Xiao C6 in the Flock camera costume's body: 19 × 12 mm WS2811 button pixels on GPIO 17, RGB on the wire (`-DFLOCK_BODY_COLOR_ORDER=BRG` to override) |
+| `flock_panel` | Xiao C6 in the costume's head: the 16×16 WS2812B "solar panel" sheet on GPIO 17, 2 A power budget, runtime-rotatable map |
+
+### Flock camera costume (`flock_body` / `flock_panel`)
+
+Two C6 boards, both the `c6` build with their own strip and a `BM_DEVICE_TYPE`
+(`flock_body` / `flock_panel`) that the defaults layer forces into NVRAM at
+boot and reports as `devType` - that is how the app's setup screen knows
+which half it is talking to. The panel's tables live in
+`BMGenericDevice/include/FlockPanelMap.h`, **generated** - do not hand-edit:
+
+```bash
+python3 BMGenericDevice/scripts/generate_flock_panel_map.py   # after changing the wiring constants
+```
+
+The sheet is wired as the vendor diagram shows (rows, serpentine, LED 0 at
+the top-right where the input wire enters - `LAYOUT`/`START_CORNER` at the
+top of the script; confirm with the `0x83` wiring test). The generator emits
+a full table set (pixel map, stream order, display grid) for **each of the
+four mounting rotations**, all computed in picture space, and the sketch
+swaps the set at runtime: BLE `0x8B` `[quarter turns int32 LE]` = "turn the
+picture n × 90° clockwise", persisted (`matrixRot`), reported as `mtxRot`,
+applied through `BMDevice::setMatrixRotationHandler()` (registered before
+`begin()` so the stored rotation is restored with the rest of the defaults).
+Because the whole set turns, GIFs, text, the 2D `panel_*` effects and the
+1D left→right wipe all stay upright together. The Matrix Display card's
+Rotate chips (0°/90°/180°/270°) drive it: tap until the picture is upright.
+A rig whose sketch registers no handler stores and reports the value but
+nothing turns.
 
 The bike's LED maps (`BMGenericDevice/include/CodysBikeMap.h`) are **generated** —
 do not hand-edit. The header covers both strips in one shared "bike space"
@@ -142,7 +171,8 @@ so effects, transitions and repaints all display the content without knowing
 it exists. It runs on its own clock too: `0x8A` (int LE ms, clamped 20–2000,
 persisted, default 100) is exactly ms-per-animation-frame, and the marquee
 scroll/word zoom scale off the same value; the effect speed knob never paces
-the display. A mode with no content behind it, or a rig with no grid, simply
+the display. `0x8B` is the mounting rotation (see the Flock section: the
+sketch swaps pre-generated table sets, reported as `mtxRot`). A mode with no content behind it, or a rig with no grid, simply
 doesn't engage. The old `panel_text`/`panel_bitmap`/`panel_words`/
 `panel_anim` effect ids survive only as wire aliases: `BMDevice::setEffect`
 translates them into `setMatrixDisplay`, so old clients and old NVRAM
@@ -383,6 +413,27 @@ A phone that paired one of these before the removal still has the old string in
 AsyncStorage, and a type with no `DEVICE_UUIDS` entry makes `encodeCommand`
 return null — the device connects and then ignores every button. `deviceRegistry`
 rewrites those to `BMDevice` on load (`RETIRED_DEVICE_TYPES`).
+
+### Flock costume (device type `flock`)
+
+The two Flock boards are generic BMDevice firmware (same UUIDs and command
+tables - `DEVICE_UUIDS.flock` is `BMDEVICE_UUIDS`), pinned as type `flock`
+with a `role` (`body` | `panel`, `FLOCK_ROLES` in `constants.ts`) on the
+registry entry. The setup picker lists "Flock Body" and "Flock Solar Panel"
+as entries of their own (`flock:<role>` values), and pre-selects the half
+the firmware reports in `devType` for a never-named board. All pinned halves
+share one Flock tab (`FlockStackScreen` in `NavigationTabs.tsx`): a
+Body / Solar Panel switch over the ordinary `BMDevice` page, keyed by device
+so switching starts the stack at home; the Matrix Display card appears on
+the panel side because only that board reports `mtxW`. Turning sync on for
+both keeps palette/brightness/effect matched without the tab doing anything.
+
+The pixel-art pipeline is sized by the device, not the bike: `PixelArtEditor`
+and `PhotoCropModal` take `width`/`height` (`mtxW`/`mtxH`; `MATRIX_WIDTH` ×
+`MATRIX_HEIGHT` is only the fallback), and `canvasStore` keeps one project
+per grid size - the bike's 8×32 under the original key, anything else under
+`<key>.<w>x<h>` - so a 32×8 drawing never lands on the 16×16 panel (same
+pixel count, wrong shape). Pinned by `__tests__/flock.test.tsx`.
 
 ### Third-party ELK light bars (device type `elk`)
 

@@ -25,6 +25,7 @@ bool BMDeviceDefaults::begin() {
         textFill_ = (uint8_t)preferences_.getUChar(PREF_TEXT_FILL, 0);
         matrixDisplay_ = (uint8_t)preferences_.getUChar(PREF_MATRIX_DISPLAY, MATRIX_DISPLAY_OFF);
         matrixSpeedMs_ = (uint16_t)preferences_.getUShort(PREF_MATRIX_SPEED, MATRIX_SPEED_DEFAULT_MS);
+        matrixRotation_ = (uint8_t)(preferences_.getUChar(PREF_MATRIX_ROTATION, 0) & 3);
         
         // Load current defaults from storage
         DeviceDefaults defaults;
@@ -36,6 +37,13 @@ bool BMDeviceDefaults::begin() {
             currentDefaults_.setFactoryDefaults();
             saveDefaults(currentDefaults_);
         }
+#ifdef BM_DEVICE_TYPE
+        // The build knows its hardware: a type stored by an earlier firmware
+        // on this board (or written by an app) must not outlive the flash.
+        if (currentDefaults_.deviceType != BM_DEVICE_TYPE) {
+            setDeviceType(BM_DEVICE_TYPE);
+        }
+#endif
         
         printCurrentDefaults();
     } else {
@@ -488,6 +496,14 @@ bool BMDeviceDefaults::setMatrixSpeed(uint16_t ms) {
     if (ms > MATRIX_SPEED_MAX_MS) ms = MATRIX_SPEED_MAX_MS;
     matrixSpeedMs_ = ms;
     return preferences_.putUShort(PREF_MATRIX_SPEED, matrixSpeedMs_) == 2;
+}
+
+bool BMDeviceDefaults::setMatrixRotation(uint8_t quarterTurns) {
+    if (!initialized_) {
+        return false;
+    }
+    matrixRotation_ = quarterTurns & 3;
+    return preferences_.putUChar(PREF_MATRIX_ROTATION, matrixRotation_) == 1;
 }
 
 static String animFrameKey(uint8_t index) {

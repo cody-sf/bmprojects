@@ -132,6 +132,14 @@
 // knob's midpoint feel. Clamped to 20-2000. Persisted; reported as `mtxMs`.
 // The effect speed knob no longer paces the display at all.
 #define BLE_FEATURE_SET_MATRIX_SPEED 0x8A
+// How the matrix is mounted relative to its wiring: [0x8B][quarter turns
+// int32 LE], 0-3 = turn the picture 0/90/180/270 degrees clockwise. The
+// sketch that owns the panel's generated tables swaps in the matching
+// orientation (map, stream order and display grid together), so the display
+// overlay AND the 2D effects turn with it - rain still falls, text still
+// reads. Persisted; reported in the matrix chunk as `mtxRot`. A rig whose
+// sketch registered no rotation handler stores and reports it, nothing turns.
+#define BLE_FEATURE_SET_MATRIX_ROTATION 0x8B
 // The name a person gives this device. Persisted, reported in status, and
 // folded into the advertised name so both apps can read it without a pairing
 // list of their own.

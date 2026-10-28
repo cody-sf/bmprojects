@@ -83,6 +83,7 @@ struct CustomPalette {
 #define PREF_TEXT_FILL "textFill"
 #define PREF_MATRIX_DISPLAY "matrixDisp"
 #define PREF_MATRIX_SPEED "matrixMs"
+#define PREF_MATRIX_ROTATION "matrixRot"
 // Animation frame blobs live under "animF0".."animF7".
 #define PREF_ANIM_FRAME_PREFIX "animF"
 
@@ -134,7 +135,13 @@ struct DeviceDefaults {
         reverseDirection = true;
         owner = "New";
         deviceName = "BMDevice";
+#ifdef BM_DEVICE_TYPE
+        // A build that knows what hardware it is (the Flock costume boards)
+        // names itself, so the app's setup screen can pre-select the type.
+        deviceType = BM_DEVICE_TYPE;
+#else
         deviceType = "Generic";
+#endif
         autoOn = true;
         
         // Initialize LED strips
@@ -243,6 +250,9 @@ public:
     uint8_t getMatrixDisplay() const { return matrixDisplay_; }
     bool setMatrixSpeed(uint16_t ms);
     uint16_t getMatrixSpeed() const { return matrixSpeedMs_; }
+    // How the matrix is mounted: quarter turns clockwise, 0-3 (BLE 0x8B).
+    bool setMatrixRotation(uint8_t quarterTurns);
+    uint8_t getMatrixRotation() const { return matrixRotation_; }
     bool setMatrixBitmap(const uint8_t* blob, size_t length);
     bool clearMatrixBitmap();
     /// Bytes copied into `blob` (up to maxLength), 0 when nothing is stored.
@@ -280,6 +290,7 @@ private:
     uint8_t textFill_ = 0;
     uint8_t matrixDisplay_ = 0;
     uint16_t matrixSpeedMs_ = 100;
+    uint8_t matrixRotation_ = 0;
     bool initialized_;
     
     // Helper methods

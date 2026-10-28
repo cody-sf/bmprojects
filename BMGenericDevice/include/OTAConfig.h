@@ -55,6 +55,10 @@
   #define OTA_FIRMWARE_URL  OTA_FIRMWARE_BASE "/latest/firmware-slut.bin"
 #elif defined(TARGET_CODYS_BIKE)
   #define OTA_FIRMWARE_URL  OTA_FIRMWARE_BASE "/latest/firmware-codys_bike.bin"
+#elif defined(TARGET_FLOCK_BODY)
+  #define OTA_FIRMWARE_URL  OTA_FIRMWARE_BASE "/latest/firmware-flock_body.bin"
+#elif defined(TARGET_FLOCK_PANEL)
+  #define OTA_FIRMWARE_URL  OTA_FIRMWARE_BASE "/latest/firmware-flock_panel.bin"
 #elif defined(TARGET_ESP32_C6)
   #define OTA_FIRMWARE_URL  OTA_FIRMWARE_BASE "/latest/firmware-c6.bin"
 #elif defined(TARGET_HOTEL_SIGN)

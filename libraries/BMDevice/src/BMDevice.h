@@ -100,6 +100,10 @@ public:
     /// The display's own pace in ms per animation frame (text scales off the
     /// same value). Persisted; the effect speed knob never touches it.
     void setMatrixSpeed(uint16_t ms);
+    /// How the matrix is mounted relative to its wiring, in quarter turns
+    /// clockwise (0-3). Persisted; the sketch's rotation handler (below)
+    /// swaps the generated tables so effects and the display both turn.
+    void setMatrixRotation(uint8_t quarterTurns);
     /// Blink every strip `blinks` times in `color`, then hand the LEDs back
     /// to the show (or the dark). On-device UI feedback with no screen — the
     /// encoder menu uses it to answer "which menu did that press land on".
@@ -117,6 +121,12 @@ public:
     // Callbacks for custom behavior
     void setCustomFeatureHandler(std::function<bool(uint8_t feature, const uint8_t* data, size_t length)> handler);
     void setCustomConnectionHandler(std::function<void(bool connected)> handler);
+    /// Called with the quarter-turn count whenever the matrix rotation is set,
+    /// and once at begin() with the stored one. The sketch that owns a panel's
+    /// generated tables re-points the show's pixel map, render order and
+    /// display grid at the matching orientation. Register before begin() so
+    /// the stored rotation is restored with the rest of the defaults.
+    void setMatrixRotationHandler(std::function<void(uint8_t quarterTurns)> handler);
 
     // Feed a command through the same dispatch BLE writes land in (buffer[0]
     // is the feature code, payload follows, exactly as written on the wire).
@@ -204,6 +214,7 @@ private:
     // Custom handlers
     std::function<bool(uint8_t, const uint8_t*, size_t)> customFeatureHandler_;
     std::function<void(bool)> customConnectionHandler_;
+    std::function<void(uint8_t)> matrixRotationHandler_;
     
     // Chunked status update system
     std::vector<StatusChunk> statusChunks_;

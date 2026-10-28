@@ -577,6 +577,20 @@ void BMDevice::setMatrixSpeed(uint16_t ms) {
     markStatusDirty();
 }
 
+void BMDevice::setMatrixRotation(uint8_t quarterTurns) {
+    defaults_.setMatrixRotation(quarterTurns);
+    if (matrixRotationHandler_) {
+        matrixRotationHandler_(defaults_.getMatrixRotation());
+    }
+    Serial.printf("[BMDevice] Matrix rotation set to %u x 90 deg\n",
+                  defaults_.getMatrixRotation());
+    markStatusDirty();
+}
+
+void BMDevice::setMatrixRotationHandler(std::function<void(uint8_t)> handler) {
+    matrixRotationHandler_ = handler;
+}
+
 void BMDevice::setCustomFeatureHandler(std::function<bool(uint8_t, const uint8_t*, size_t)> handler) {
     customFeatureHandler_ = handler;
 }
@@ -757,6 +771,12 @@ void BMDevice::handleFeatureCommand(uint8_t feature, const uint8_t* buffer, size
                 if (value > 0) {
                     setMatrixSpeed((uint16_t)min(value, 0xFFFF));
                 }
+            }
+            return;
+        case BLE_FEATURE_SET_MATRIX_ROTATION:
+            if (length >= 2) {
+                // int32 LE like 0x89/0x8A: the first payload byte is the value.
+                setMatrixRotation(buffer[1]);
             }
             return;
         
@@ -1816,6 +1836,11 @@ void BMDevice::applyMatrixArt() {
     // the bike boots straight back into whatever it was showing.
     lightShow_.setMatrixSpeed(defaults_.getMatrixSpeed());
     lightShow_.setMatrixDisplay(defaults_.getMatrixDisplay());
+    // And how the panel is mounted: the sketch's handler swaps the generated
+    // tables (hence "register it before begin()").
+    if (matrixRotationHandler_) {
+        matrixRotationHandler_(defaults_.getMatrixRotation());
+    }
 
     uint8_t blob[2 + MATRIX_BITMAP_COLORS * 3 + MATRIX_BITMAP_MAX_PIXELS / 2];
     // A frame blob shares the bitmap's [w][h][palette][pixels] layout, and a
@@ -2288,6 +2313,9 @@ void BMDevice::sendMatrixChunk() {
     // keys in the basic chunk.
     doc["disp"] = defaults_.getMatrixDisplay();
     doc["mtxMs"] = defaults_.getMatrixSpeed();
+    // Mounting rotation in quarter turns (0x8B). ~11 bytes; the chunk's
+    // worst case (full marquee) stays under the notify ceiling.
+    doc["mtxRot"] = defaults_.getMatrixRotation();
 
     String status;
     serializeJson(doc, status);

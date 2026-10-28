@@ -46,6 +46,14 @@ jobs:
         working-directory: BMGenericDevice
         run: pio run -e c6
 
+      - name: Build flock_body
+        working-directory: BMGenericDevice
+        run: pio run -e flock_body
+
+      - name: Build flock_panel
+        working-directory: BMGenericDevice
+        run: pio run -e flock_panel
+
       - name: Build slut
         working-directory: BMGenericDevice
         run: pio run -e slut
@@ -67,6 +75,8 @@ jobs:
           mkdir -p release
           cp BMGenericDevice/.pio/build/esp32/firmware.bin release/firmware-esp32.bin
           cp BMGenericDevice/.pio/build/c6/firmware.bin release/firmware-c6.bin
+          cp BMGenericDevice/.pio/build/flock_body/firmware.bin release/firmware-flock_body.bin
+          cp BMGenericDevice/.pio/build/flock_panel/firmware.bin release/firmware-flock_panel.bin
           cp BMGenericDevice/.pio/build/slut/firmware.bin release/firmware-slut.bin
           cp BMGenericDevice/.pio/build/codys_bike/firmware.bin release/firmware-codys_bike.bin
           cp BMGenericDevice/.pio/build/hotel_sign/firmware.bin release/firmware-hotel_sign.bin
@@ -83,6 +93,8 @@ jobs:
           files: |
             release/firmware-esp32.bin
             release/firmware-c6.bin
+            release/firmware-flock_body.bin
+            release/firmware-flock_panel.bin
             release/firmware-slut.bin
             release/firmware-codys_bike.bin
             release/firmware-hotel_sign.bin
@@ -96,6 +108,7 @@ jobs:
           gh release delete latest --cleanup-tag --yes 2>/dev/null || true
           gh release create latest --title "Latest" --notes "Latest firmware (built from ${{ github.ref_name }})" \
             release/firmware-esp32.bin release/firmware-c6.bin release/firmware-slut.bin \
+            release/firmware-flock_body.bin release/firmware-flock_panel.bin \
             release/firmware-codys_bike.bin \
             release/firmware-hotel_sign.bin release/firmware-takoyaki_sign.bin release/version.txt
         env:
