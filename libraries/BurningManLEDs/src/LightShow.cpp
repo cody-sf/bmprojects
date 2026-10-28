@@ -1195,20 +1195,31 @@ void LightShow::paint_marquee_(const StripMap &m, CRGB *leds, size_t n)
     uint32_t ph = matrix_phase_();
     int32_t text_cols = (int32_t)len * MATRIX_FONT_ADVANCE;
 
-    int32_t cycle = text_cols + m.grid_w;
+    // The glyphs are 5x7, drawn for the bike's 8-row sheet. A taller grid
+    // (the Flock's 16x16) scales them by whole pixels - 2x makes 14-row
+    // letters - and centres the line, instead of a 7-row strip along the top
+    // edge. The scale falls out of grid_h, so 8 rows stay at 1x, row 0.
+    uint8_t scale = (uint8_t)(m.grid_h / MATRIX_FONT_HEIGHT);
+    if (scale < 1) scale = 1;
+    uint8_t y0 = (uint8_t)((m.grid_h - MATRIX_FONT_HEIGHT * scale) / 2);
+    int32_t text_px = text_cols * scale; // the text's width in grid pixels
+
+    int32_t cycle = text_px + m.grid_w;
     int32_t pos = (int32_t)((ph >> 3) % (uint32_t)cycle);
     // Forward: text enters the right edge and marches left. Reverse: the
     // window walks the text backwards, so it enters left and marches right,
-    // still readable.
-    int32_t w0 = matrix_dir_ ? pos - m.grid_w : text_cols - pos;
+    // still readable. The scroll steps one grid pixel at a time whatever the
+    // scale, so bigger letters simply take longer to cross.
+    int32_t w0 = matrix_dir_ ? pos - m.grid_w : text_px - pos;
     fill_solid(leds, n, CRGB::Black);
     for (uint8_t c = 0; c < m.grid_w; c++)
     {
-        int32_t tc = w0 + c;
-        if (tc < 0 || tc >= text_cols)
+        int32_t px = w0 + c;
+        if (px < 0 || px >= text_px)
         {
             continue;
         }
+        int32_t tc = px / scale;
         uint8_t bits = text_col_bits_(marquee_text_, len, tc);
         if (!bits)
         {
@@ -1219,10 +1230,19 @@ void LightShow::paint_marquee_(const StripMap &m, CRGB *leds, size_t n)
         // - letters made of it.
         uint8_t base_index = (uint8_t)((uint8_t)(tc * 3) + (uint8_t)(ph >> 4));
         CRGB col = ColorFromPalette(current_palette, base_index);
-        for (uint8_t r = 0; r < MATRIX_FONT_HEIGHT && r < m.grid_h; r++)
+        for (uint8_t gr = 0; gr < MATRIX_FONT_HEIGHT; gr++)
         {
-            if (bits & (1 << r))
+            if (!(bits & (1 << gr)))
             {
+                continue;
+            }
+            for (uint8_t k = 0; k < scale; k++)
+            {
+                uint8_t r = (uint8_t)(y0 + gr * scale + k);
+                if (r >= m.grid_h)
+                {
+                    break;
+                }
                 uint16_t p = m.grid[r * m.grid_w + c];
                 if (p < n)
                 {
@@ -1317,8 +1337,15 @@ void LightShow::paint_word_zoom_(const StripMap &m, CRGB *leds, size_t n)
         // rides along so near = bright.
         uint32_t e = ((uint32_t)t * t) / 472; // 0..471
         uint16_t s_min = 64;                  // 0.25x, Q8
-        uint16_t s_max = (uint16_t)std::min<int32_t>(
-            320, (30 * 256) / (word_cols ? word_cols : 1));
+        // Nearest the word gets: fill the panel's height (never under the
+        // 1.25x the bike's 8 rows were tuned at) while staying inside its
+        // width with a pixel of margin each side - the bike's 30 of 32
+        // columns as before, a square panel's own width on the Flock.
+        int32_t fit_h = std::max<int32_t>(
+            320, ((int32_t)m.grid_h * 256) / MATRIX_FONT_HEIGHT);
+        int32_t margin_w = m.grid_w > 2 ? m.grid_w - 2 : m.grid_w;
+        int32_t fit_w = (margin_w * 256) / (word_cols ? word_cols : 1);
+        uint16_t s_max = (uint16_t)std::min<int32_t>(fit_h, fit_w);
         if (s_max < s_min) s_max = s_min;
         uint16_t scale = (uint16_t)(s_min + (uint32_t)(s_max - s_min) * e / 471);
         int32_t inv = (int32_t)(65536 / scale); // Q8 inverse
