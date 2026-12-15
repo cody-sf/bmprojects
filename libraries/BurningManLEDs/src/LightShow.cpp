@@ -422,6 +422,13 @@ void LightShow::renderMatrixTestCard(uint8_t brightness)
         }
         ctrl->showLeds(strip_brightness_(s, brightness));
     }
+    // Same complete-frame rule as show_now_: the RMT driver holds the batch
+    // until every registered controller, externals included, has been shown.
+    shows_in_pass_ = 0;
+    for (auto &ext : external_controllers_)
+    {
+        ext.controller->showLeds(ext.brightness);
+    }
 }
 
 uint8_t LightShow::matrixGridWidth() const
@@ -812,17 +819,34 @@ void LightShow::apply_scene_updates(uint8_t brightness)
     }
 }
 
+// Scenes whose union member does NOT start with a `duration` - writing the
+// shared leading field would clobber their colour / flash count instead.
+static bool scene_has_leading_duration(LightSceneID id)
+{
+    switch (id)
+    {
+    case LightSceneID::off:
+    case LightSceneID::solid:
+    case LightSceneID::setCHSV:
+    case LightSceneID::strobe:
+    case LightSceneID::spectrum_sparkle:
+        return false;
+    default:
+        return true;
+    }
+}
+
 void LightShow::apply_scene_updates(uint16_t speed)
 {
     active_scene_.speed = speed;
+    if (!scene_has_leading_duration(active_scene_.scene_id))
+    {
+        return;
+    }
+    // Every member with a leading duration aliases palette_cycle.duration.
     if (active_scene_.scenes.palette_cycle.duration != speed)
     {
         active_scene_.scenes.palette_cycle.duration = speed;
-        scene_changed_ = true;
-    }
-    if (active_scene_.scenes.palette_stream.duration != speed)
-    {
-        active_scene_.scenes.palette_stream.duration = speed;
         scene_changed_ = true;
     }
 }
@@ -830,6 +854,27 @@ void LightShow::apply_scene_updates(uint16_t speed)
 void LightShow::apply_scene_updates(LightScene &new_scene)
 {
     new_scene.brightness = active_scene_.brightness;
+
+    // A pace-only change (the speed slider, a GPS speed step) must not restart
+    // the effect: no crossfade, no phase reset, no re-seeded buffers - the
+    // animation just carries on faster or slower. Same scene, and the scene
+    // data equal once the leading duration is set aside, means that's all it
+    // is. The effect builders return early because scene_changed_ stays put.
+    if (active_scene_.scene_id == new_scene.scene_id &&
+        scene_has_leading_duration(new_scene.scene_id) &&
+        active_scene_.primary_palette == new_scene.primary_palette &&
+        active_scene_.color == new_scene.color &&
+        active_scene_.direction == new_scene.direction)
+    {
+        LightScene probe = new_scene;
+        probe.scenes.palette_cycle.duration = active_scene_.scenes.palette_cycle.duration;
+        if (memcmp(&active_scene_.scenes, &probe.scenes, sizeof(active_scene_.scenes)) == 0)
+        {
+            active_scene_.scenes.palette_cycle.duration = new_scene.scenes.palette_cycle.duration;
+            active_scene_.speed = new_scene.speed;
+            return;
+        }
+    }
 
     if (active_scene_.scene_id != new_scene.scene_id ||
         memcmp(&active_scene_.scenes, &new_scene.scenes, sizeof(active_scene_.scenes)) != 0)
@@ -1007,9 +1052,39 @@ void LightShow::show_now_(CLEDController *controller, uint8_t brightness)
         }
         controller->showLeds(brightness);
         memcpy(leds, order_scratch_, n * sizeof(CRGB));
+        count_show_();
         return;
     }
     controller->showLeds(brightness);
+    count_show_();
+}
+
+void LightShow::count_show_()
+{
+    if (++shows_in_pass_ < led_controllers_.size())
+    {
+        return;
+    }
+    shows_in_pass_ = 0;
+    frames_committed_++;
+    for (auto &ext : external_controllers_)
+    {
+        ext.controller->showLeds(ext.brightness);
+    }
+}
+
+void LightShow::commitFrame()
+{
+    if (transitioning_)
+    {
+        return;
+    }
+    // Start the pass clean so the externals land on this frame's last strip.
+    shows_in_pass_ = 0;
+    for (auto &controller : led_controllers_)
+    {
+        show_now_(controller, brightness_);
+    }
 }
 
 void LightShow::show_(CLEDController *controller, uint8_t brightness)
@@ -1143,13 +1218,12 @@ void LightShow::matrix_overlay_tick_(unsigned long now)
     {
         return;
     }
-    for (size_t s = 0; s < led_controllers_.size(); s++)
-    {
-        if (s < pixel_maps_.size() && pixel_maps_[s].grid != nullptr)
-        {
-            show_now_(led_controllers_[s], active_scene_.brightness);
-        }
-    }
+    // Every strip, not just the grid: FastLED's legacy RMT driver transmits
+    // only when every controller has been shown, so showing the grid alone
+    // queued it behind the next N-1 ticks (a 3-strip bike scrolled text at a
+    // third of its pace) and split the following frame across two batches.
+    // The other strips simply re-send the frame they already hold.
+    commitFrame();
 }
 
 void LightShow::matrix_overlay_paint_(const StripMap &m, CRGB *leds, size_t n)

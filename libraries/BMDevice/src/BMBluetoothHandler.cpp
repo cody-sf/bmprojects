@@ -20,7 +20,9 @@ bool BMBluetoothHandler::begin() {
     
     // Create service and characteristics
     service_ = new BLEService(serviceUUID_.c_str());
-    featuresCharacteristic_ = new BLECharacteristic(featuresUUID_.c_str(), BLERead | BLEWrite, 512);
+    // Write-without-response lets the app stream live slider values without
+    // a round trip per write; uploads and config still use acknowledged writes.
+    featuresCharacteristic_ = new BLECharacteristic(featuresUUID_.c_str(), BLERead | BLEWrite | BLEWriteWithoutResponse, 512);
     statusCharacteristic_ = new BLECharacteristic(statusUUID_.c_str(), BLERead | BLENotify, 512);
     
     // Configure BLE

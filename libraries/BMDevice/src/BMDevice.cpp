@@ -343,7 +343,32 @@ void BMDevice::loop() {
     }
 
     // Render light show
+#if BM_FRAME_STATS
+    uint32_t frameStart = micros();
     lightShow_.render();
+    uint32_t frameUs = micros() - frameStart;
+    // Passes that sent nothing (between frames) would drag the average down
+    // to noise; only count ones that did real work.
+    if (frameUs > 200) {
+        if (frameUs > frameUsMax_) frameUsMax_ = frameUs;
+        frameUsTotal_ += frameUs;
+        frameCount_++;
+    }
+    if (millis() - frameStatsAt_ >= 10000) {
+        frameStatsAt_ = millis();
+        if (frameCount_ > 0) {
+            Serial.printf("[BMDevice] frames/10s: %lu, render+show avg %lu us, max %lu us\n",
+                          (unsigned long)frameCount_,
+                          (unsigned long)(frameUsTotal_ / frameCount_),
+                          (unsigned long)frameUsMax_);
+        }
+        frameUsMax_ = 0;
+        frameUsTotal_ = 0;
+        frameCount_ = 0;
+    }
+#else
+    lightShow_.render();
+#endif
 
     // Sleep until the show wants its next frame (a running transition reports
     // its own faster tick), capped at 10 ms so BLE writes and encoder input
@@ -395,7 +420,7 @@ void BMDevice::applySyncState(const BMSyncState& state) {
     // The wire carries brightness as a fraction of the sender's max; scale it
     // by this device's own max so every device sits at the same *relative*
     // level and none exceeds its cap.
-    DeviceDefaults defaults = defaults_.getCurrentDefaults();
+    const DeviceDefaults& defaults = defaults_.getCurrentDefaults();
     int maxPercent = defaults.maxBrightness;
     if (maxPercent <= 0) maxPercent = 100;
     int absPercent = ((int)state.brightnessPercent * maxPercent + 50) / 100;
@@ -1144,7 +1169,7 @@ void BMDevice::updateLightShow() {
 
 void BMDevice::sendStatusUpdate() {
     // Get current defaults for additional status info
-    DeviceDefaults defaults = defaults_.getCurrentDefaults();
+    const DeviceDefaults& defaults = defaults_.getCurrentDefaults();
     
     // Start with the basic device state JSON
     StaticJsonDocument<896> doc;
@@ -1189,8 +1214,8 @@ void BMDevice::sendStatusUpdate() {
 void BMDevice::handlePowerFeature(const uint8_t* buffer, size_t length) {
     if (length >= 2) {
         deviceState_.power = buffer[1] != 0;
-        Serial.print("[BMDevice] Power set to: ");
-        Serial.println(deviceState_.power ? "On" : "Off");
+        BM_LOGV_PRINT("[BMDevice] Power set to: ");
+        BM_LOGV_PRINTLN(deviceState_.power ? "On" : "Off");
     }
 }
 
@@ -1199,12 +1224,12 @@ void BMDevice::handleBrightnessFeature(const uint8_t* buffer, size_t length) {
         int b = 0;
         memcpy(&b, buffer + 1, sizeof(int));
         // App sends 1-100 (percent); scale to internal 1-255 and cap by max brightness
-        DeviceDefaults defaults = defaults_.getCurrentDefaults();
+        const DeviceDefaults& defaults = defaults_.getCurrentDefaults();
         int scaledB = brightnessPercentToLevel(b);
         int maxScaled = brightnessPercentToLevel(defaults.maxBrightness);
         setBrightness(min(scaledB, maxScaled));
-        Serial.print("[BMDevice] Brightness set to: ");
-        Serial.println(deviceState_.brightness);
+        BM_LOGV_PRINT("[BMDevice] Brightness set to: ");
+        BM_LOGV_PRINTLN(deviceState_.brightness);
     }
 }
 
@@ -1213,8 +1238,8 @@ void BMDevice::handleSpeedFeature(const uint8_t* buffer, size_t length) {
         int s = 0;
         memcpy(&s, buffer + 1, sizeof(int));
         deviceState_.speed = constrain(s, 5, 200);
-        Serial.print("[BMDevice] Speed set to: ");
-        Serial.println(deviceState_.speed);
+        BM_LOGV_PRINT("[BMDevice] Speed set to: ");
+        BM_LOGV_PRINTLN(deviceState_.speed);
         updateLightShow();
     }
 }
@@ -1222,8 +1247,8 @@ void BMDevice::handleSpeedFeature(const uint8_t* buffer, size_t length) {
 void BMDevice::handleDirectionFeature(const uint8_t* buffer, size_t length) {
     if (length >= 2) {
         deviceState_.reverseStrip = buffer[1] != 0;
-        Serial.print("[BMDevice] Direction set to: ");
-        Serial.println(deviceState_.reverseStrip ? "Up" : "Down");
+        BM_LOGV_PRINT("[BMDevice] Direction set to: ");
+        BM_LOGV_PRINTLN(deviceState_.reverseStrip ? "Up" : "Down");
         updateLightShow();
     }
 }
@@ -1234,10 +1259,10 @@ void BMDevice::handleOriginFeature(const uint8_t* buffer, size_t length) {
         memcpy(&latitude, buffer + 1, sizeof(float));
         memcpy(&longitude, buffer + 5, sizeof(float));
         deviceState_.origin = Position(latitude, longitude);
-        Serial.print("[BMDevice] Origin set to: ");
-        Serial.print(latitude, 6);
-        Serial.print(", ");
-        Serial.println(longitude, 6);
+        BM_LOGV_PRINT("[BMDevice] Origin set to: ");
+        BM_LOGV_PRINT(latitude, 6);
+        BM_LOGV_PRINT(", ");
+        BM_LOGV_PRINTLN(longitude, 6);
     }
 }
 
@@ -1252,8 +1277,8 @@ void BMDevice::handlePaletteFeature(const uint8_t* buffer, size_t length) {
             // would otherwise select a palette that renders as nothing.
             if (lightShow_.isPaletteAvailable((AvailablePalettes)paletteId)) {
                 setPalette((AvailablePalettes)paletteId);
-                Serial.print("[BMDevice] Palette set to ID: ");
-                Serial.println(paletteId);
+                BM_LOGV_PRINT("[BMDevice] Palette set to ID: ");
+                BM_LOGV_PRINTLN(paletteId);
             }
         } else { // String
             char paletteStr[32] = {0};
@@ -1261,11 +1286,11 @@ void BMDevice::handlePaletteFeature(const uint8_t* buffer, size_t length) {
             AvailablePalettes palette = LightShow::paletteNameToId(paletteStr);
             if (lightShow_.isPaletteAvailable(palette)) {
                 setPalette(palette);
-                Serial.print("[BMDevice] Palette set to: ");
-                Serial.println(paletteStr);
+                BM_LOGV_PRINT("[BMDevice] Palette set to: ");
+                BM_LOGV_PRINTLN(paletteStr);
             } else {
-                Serial.print("[BMDevice] Ignoring empty custom palette: ");
-                Serial.println(paletteStr);
+                BM_LOGV_PRINT("[BMDevice] Ignoring empty custom palette: ");
+                BM_LOGV_PRINTLN(paletteStr);
             }
         }
     }
@@ -1276,29 +1301,29 @@ void BMDevice::handleEffectFeature(const uint8_t* buffer, size_t length) {
         if (length == 2) { // ID
             uint8_t effectId = buffer[1];
             if (effectId <= (uint8_t)LIGHT_SCENE_ID_MAX) {
-                Serial.print("[BMDevice] handleEffectFeature: Received effect ID: ");
-                Serial.println(effectId);
+                BM_LOGV_PRINT("[BMDevice] handleEffectFeature: Received effect ID: ");
+                BM_LOGV_PRINTLN(effectId);
                 setEffect((LightSceneID)effectId);
-                Serial.print("[BMDevice] Effect set to ID: ");
-                Serial.println(effectId);
+                BM_LOGV_PRINT("[BMDevice] Effect set to ID: ");
+                BM_LOGV_PRINTLN(effectId);
             }
         } else { // String
             char effectStr[32] = {0};
             memcpy(effectStr, buffer + 1, min(length - 1, sizeof(effectStr) - 1));
-            Serial.print("[BMDevice] handleEffectFeature: Received effect string: '");
-            Serial.print(effectStr);
-            Serial.println("'");
+            BM_LOGV_PRINT("[BMDevice] handleEffectFeature: Received effect string: '");
+            BM_LOGV_PRINT(effectStr);
+            BM_LOGV_PRINTLN("'");
             
             LightSceneID effect = LightShow::effectNameToId(effectStr);
-            Serial.print("[BMDevice] handleEffectFeature: Converted to effect ID: ");
-            Serial.print((uint8_t)effect);
-            Serial.print(" (");
-            Serial.print(LightShow::effectIdToName(effect));
-            Serial.println(")");
+            BM_LOGV_PRINT("[BMDevice] handleEffectFeature: Converted to effect ID: ");
+            BM_LOGV_PRINT((uint8_t)effect);
+            BM_LOGV_PRINT(" (");
+            BM_LOGV_PRINT(LightShow::effectIdToName(effect));
+            BM_LOGV_PRINTLN(")");
             
             setEffect(effect);
-            Serial.print("[BMDevice] Effect set to: ");
-            Serial.println(effectStr);
+            BM_LOGV_PRINT("[BMDevice] Effect set to: ");
+            BM_LOGV_PRINTLN(effectStr);
         }
     }
 }
@@ -1311,73 +1336,73 @@ void BMDevice::handleEffectParameterFeature(uint8_t feature, const uint8_t* buff
         switch (feature) {
             case BLE_FEATURE_WAVE_WIDTH:
                 deviceState_.waveWidth = constrain(value, 1, 50);
-                Serial.print("[BMDevice] Wave width set to: ");
-                Serial.println(deviceState_.waveWidth);
+                BM_LOGV_PRINT("[BMDevice] Wave width set to: ");
+                BM_LOGV_PRINTLN(deviceState_.waveWidth);
                 break;
             case BLE_FEATURE_METEOR_COUNT:
                 deviceState_.meteorCount = constrain(value, 1, 20);
-                Serial.print("[BMDevice] Meteor count set to: ");
-                Serial.println(deviceState_.meteorCount);
+                BM_LOGV_PRINT("[BMDevice] Meteor count set to: ");
+                BM_LOGV_PRINTLN(deviceState_.meteorCount);
                 break;
             case BLE_FEATURE_TRAIL_LENGTH:
                 deviceState_.trailLength = constrain(value, 1, 30);
-                Serial.print("[BMDevice] Trail length set to: ");
-                Serial.println(deviceState_.trailLength);
+                BM_LOGV_PRINT("[BMDevice] Trail length set to: ");
+                BM_LOGV_PRINTLN(deviceState_.trailLength);
                 break;
             case BLE_FEATURE_HEAT_VARIANCE:
                 deviceState_.heatVariance = constrain(value, 1, 100);
-                Serial.print("[BMDevice] Heat variance set to: ");
-                Serial.println(deviceState_.heatVariance);
+                BM_LOGV_PRINT("[BMDevice] Heat variance set to: ");
+                BM_LOGV_PRINTLN(deviceState_.heatVariance);
                 break;
             case BLE_FEATURE_MIRROR_COUNT:
                 deviceState_.mirrorCount = constrain(value, 1, 10);
-                Serial.print("[BMDevice] Mirror count set to: ");
-                Serial.println(deviceState_.mirrorCount);
+                BM_LOGV_PRINT("[BMDevice] Mirror count set to: ");
+                BM_LOGV_PRINTLN(deviceState_.mirrorCount);
                 break;
             case BLE_FEATURE_COMET_COUNT:
                 deviceState_.cometCount = constrain(value, 1, 10);
-                Serial.print("[BMDevice] Comet count set to: ");
-                Serial.println(deviceState_.cometCount);
+                BM_LOGV_PRINT("[BMDevice] Comet count set to: ");
+                BM_LOGV_PRINTLN(deviceState_.cometCount);
                 break;
             case BLE_FEATURE_DROP_RATE:
                 deviceState_.dropRate = constrain(value, 1, 100);
-                Serial.print("[BMDevice] Drop rate set to: ");
-                Serial.println(deviceState_.dropRate);
+                BM_LOGV_PRINT("[BMDevice] Drop rate set to: ");
+                BM_LOGV_PRINTLN(deviceState_.dropRate);
                 break;
             case BLE_FEATURE_CLOUD_SCALE:
                 deviceState_.cloudScale = constrain(value, 1, 50);
-                Serial.print("[BMDevice] Cloud scale set to: ");
-                Serial.println(deviceState_.cloudScale);
+                BM_LOGV_PRINT("[BMDevice] Cloud scale set to: ");
+                BM_LOGV_PRINTLN(deviceState_.cloudScale);
                 break;
             case BLE_FEATURE_BLOB_COUNT:
                 deviceState_.blobCount = constrain(value, 1, 20);
-                Serial.print("[BMDevice] Blob count set to: ");
-                Serial.println(deviceState_.blobCount);
+                BM_LOGV_PRINT("[BMDevice] Blob count set to: ");
+                BM_LOGV_PRINTLN(deviceState_.blobCount);
                 break;
             case BLE_FEATURE_WAVE_COUNT:
                 deviceState_.waveCount = constrain(value, 1, 15);
-                Serial.print("[BMDevice] Wave count set to: ");
-                Serial.println(deviceState_.waveCount);
+                BM_LOGV_PRINT("[BMDevice] Wave count set to: ");
+                BM_LOGV_PRINTLN(deviceState_.waveCount);
                 break;
             case BLE_FEATURE_FLASH_INTENSITY:
                 deviceState_.flashIntensity = constrain(value, 1, 100);
-                Serial.print("[BMDevice] Flash intensity set to: ");
-                Serial.println(deviceState_.flashIntensity);
+                BM_LOGV_PRINT("[BMDevice] Flash intensity set to: ");
+                BM_LOGV_PRINTLN(deviceState_.flashIntensity);
                 break;
             case BLE_FEATURE_FLASH_FREQUENCY:
                 deviceState_.flashFrequency = constrain(value, 100, 5000);
-                Serial.print("[BMDevice] Flash frequency set to: ");
-                Serial.println(deviceState_.flashFrequency);
+                BM_LOGV_PRINT("[BMDevice] Flash frequency set to: ");
+                BM_LOGV_PRINTLN(deviceState_.flashFrequency);
                 break;
             case BLE_FEATURE_EXPLOSION_SIZE:
                 deviceState_.explosionSize = constrain(value, 1, 50);
-                Serial.print("[BMDevice] Explosion size set to: ");
-                Serial.println(deviceState_.explosionSize);
+                BM_LOGV_PRINT("[BMDevice] Explosion size set to: ");
+                BM_LOGV_PRINTLN(deviceState_.explosionSize);
                 break;
             case BLE_FEATURE_SPIRAL_ARMS:
                 deviceState_.spiralArms = constrain(value, 1, 10);
-                Serial.print("[BMDevice] Spiral arms set to: ");
-                Serial.println(deviceState_.spiralArms);
+                BM_LOGV_PRINT("[BMDevice] Spiral arms set to: ");
+                BM_LOGV_PRINTLN(deviceState_.spiralArms);
                 break;
             default:
                 Serial.printf("[BMDevice] Unknown effect parameter: 0x%02X\n", feature);
@@ -1391,9 +1416,9 @@ void BMDevice::handleColorFeature(const uint8_t* buffer, size_t length) {
     if (length >= 4) {
         uint8_t r = buffer[1], g = buffer[2], b = buffer[3];
         deviceState_.effectColor = CRGB(r, g, b);
-        Serial.print("[BMDevice] Effect color set to RGB(");
-        Serial.print(r); Serial.print(","); Serial.print(g); Serial.print(","); Serial.print(b);
-        Serial.println(")");
+        BM_LOGV_PRINT("[BMDevice] Effect color set to RGB(");
+        BM_LOGV_PRINT(r); BM_LOGV_PRINT(","); BM_LOGV_PRINT(g); BM_LOGV_PRINT(","); BM_LOGV_PRINT(b);
+        BM_LOGV_PRINTLN(")");
         updateLightShow();
     }
 }
@@ -1406,11 +1431,11 @@ void BMDevice::handleSpeedometerFeature(const uint8_t* buffer, size_t length) {
         deviceState_.gpsSlowColor = CRGB(slowR, slowG, slowB);
         deviceState_.gpsFastColor = CRGB(fastR, fastG, fastB);
         
-        Serial.print("[BMDevice] Speedometer colors set - Slow: RGB(");
-        Serial.print(slowR); Serial.print(","); Serial.print(slowG); Serial.print(","); Serial.print(slowB);
-        Serial.print("), Fast: RGB(");
-        Serial.print(fastR); Serial.print(","); Serial.print(fastG); Serial.print(","); Serial.print(fastB);
-        Serial.println(")");
+        BM_LOGV_PRINT("[BMDevice] Speedometer colors set - Slow: RGB(");
+        BM_LOGV_PRINT(slowR); BM_LOGV_PRINT(","); BM_LOGV_PRINT(slowG); BM_LOGV_PRINT(","); BM_LOGV_PRINT(slowB);
+        BM_LOGV_PRINT("), Fast: RGB(");
+        BM_LOGV_PRINT(fastR); BM_LOGV_PRINT(","); BM_LOGV_PRINT(fastG); BM_LOGV_PRINT(","); BM_LOGV_PRINT(fastB);
+        BM_LOGV_PRINTLN(")");
         
         updateLightShow();
     } else {
@@ -1502,7 +1527,7 @@ void BMDevice::setMaxBrightness(int maxBrightness) {
     bool success = defaults_.setMaxBrightness(maxBrightness);
     if (success) {
         // App sends 1-100; cap internal brightness (1-255) to new max scaled to 1-255
-        DeviceDefaults currentDefaults = defaults_.getCurrentDefaults();
+        const DeviceDefaults& currentDefaults = defaults_.getCurrentDefaults();
         int maxScaled = brightnessPercentToLevel(currentDefaults.maxBrightness);
         if (deviceState_.brightness > maxScaled) {
             setBrightness(maxScaled);
@@ -1547,7 +1572,7 @@ void BMDevice::setFriendlyName(const String& name) {
 }
 
 String BMDevice::buildAdvertisedName() const {
-    DeviceDefaults current = const_cast<BMDeviceDefaults&>(defaults_).getCurrentDefaults();
+    const DeviceDefaults& current = defaults_.getCurrentDefaults();
 
     // The friendly name wins; the owner is the fallback for devices set up
     // before names existed. Either way the "BMDevice" identifier leads, because
@@ -1585,8 +1610,8 @@ void BMDevice::handleGetDefaultsFeature(const uint8_t* buffer, size_t length) {
     bluetoothHandler_.sendStatusUpdate(defaultsJson);
     
     Serial.println("[BMDevice] Sent defaults over BLE");
-    Serial.print("Defaults JSON: ");
-    Serial.println(defaultsJson);
+    BM_LOGV_PRINT("Defaults JSON: ");
+    BM_LOGV_PRINTLN(defaultsJson);
 }
 
 void BMDevice::handleSetDefaultsFeature(const uint8_t* buffer, size_t length) {
@@ -2024,7 +2049,7 @@ void BMDevice::handleSetStripBrightnessFeature(const uint8_t* buffer, size_t len
 void BMDevice::handleGetConfigurationFeature(const uint8_t* buffer, size_t length) {
     // Send configuration as JSON via status notification
     StaticJsonDocument<2048> doc;
-    DeviceDefaults defaults = defaults_.getCurrentDefaults();
+    const DeviceDefaults& defaults = defaults_.getCurrentDefaults();
     
     doc["owner"] = defaults.owner;
     doc["deviceType"] = defaults.deviceType;
@@ -2106,7 +2131,7 @@ void BMDevice::addLEDStripByPin(int pin, CRGB* ledArray, int numLeds, int colorO
 void BMDevice::initializeLEDStrips() {
     Serial.println("[BMDevice] Initializing LED strips...");
     
-    DeviceDefaults defaults = defaults_.getCurrentDefaults();
+    const DeviceDefaults& defaults = defaults_.getCurrentDefaults();
     
     for (int i = 0; i < defaults.activeLEDStrips; i++) {
         if (!defaults.ledStrips[i].enabled) continue;
@@ -2193,7 +2218,7 @@ void BMDevice::handleChunkedStatusUpdate() {
 
 void BMDevice::sendBasicStatusChunk() {
     // Get current defaults for additional status info
-    DeviceDefaults defaults = defaults_.getCurrentDefaults();
+    const DeviceDefaults& defaults = defaults_.getCurrentDefaults();
     
     // Start with the basic device state JSON
     StaticJsonDocument<512> doc;
@@ -2243,7 +2268,7 @@ void BMDevice::sendDeviceConfigChunk() {
     // Mark this as device configuration chunk
     doc["type"] = "devConfig";
     
-    DeviceDefaults defaults = defaults_.getCurrentDefaults();
+    const DeviceDefaults& defaults = defaults_.getCurrentDefaults();
     
     // Device configuration - abbreviated keys
     doc["devType"] = defaults.deviceType;
@@ -2329,7 +2354,7 @@ void BMDevice::sendDefaultsChunk() {
     // Mark this as defaults chunk
     doc["type"] = "defaults";
     
-    DeviceDefaults defaults = defaults_.getCurrentDefaults();
+    const DeviceDefaults& defaults = defaults_.getCurrentDefaults();
     
     // All default settings - abbreviated keys
     doc["dBri"] = defaults.brightness;

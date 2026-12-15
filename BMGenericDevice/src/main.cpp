@@ -593,6 +593,9 @@ void setup() {
     device.addLEDStrip<WS2812B, 26, COLOR_ORDER>(leds3, LEDS_PER_STRIP);
     // pin 25 (leds4) registered directly with FastLED — neon flicker, not BMDevice effects
     neonCtrl = &FastLED.addLeds<WS2812B, 25, RGB>(leds4, LEDS_PER_STRIP);
+    // Registered with the show as an external strip: it goes out with every
+    // complete frame, so the RMT driver's all-controllers batch never splits.
+    device.getLightShow().addExternalController(neonCtrl, 255);
     device.addLEDStrip<WS2812B, 33, RGB>(leds5, LEDS_PER_STRIP);  // 12v 2
     device.addLEDStrip<WS2812B, 32, RGB>(leds6, LEDS_PER_STRIP);  // 12v 3
     hotelSign.begin(leds4, LEDS_PER_STRIP);
@@ -858,12 +861,25 @@ void loop() {
     }
 #endif
     
+#ifdef TARGET_HOTEL_SIGN
+    // Step the neon flicker before the show runs, so a frame the show sends
+    // this pass carries the fresh neon pixels with it.
+    bool neonChanged = hotelSign.update(device.getState().power, device.getState().brightness);
+    uint32_t framesBefore = device.getLightShow().framesCommitted();
+#endif
     device.loop();
     mqttBridge.loop();
 
 #ifdef TARGET_HOTEL_SIGN
-    if (hotelSign.update(device.getState().power, device.getState().brightness)) {
-        neonCtrl->showLeds(255);  // flush neon data — LightShow only calls per-controller show, never touches leds4
+    // A flicker step has to go out now, not at the next show frame. Showing
+    // the neon strip alone used to queue it behind the RMT driver's
+    // all-controllers batch and split the next frame; commitFrame re-sends
+    // every strip as one batch, neon included - and only when the show didn't
+    // already send a frame this pass. Powered off, BMDevice's blank re-clocks
+    // every strip, neon included, on its own.
+    if (neonChanged && device.getState().power &&
+        device.getLightShow().framesCommitted() == framesBefore) {
+        device.getLightShow().commitFrame();
     }
 #endif
 

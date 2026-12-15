@@ -713,6 +713,28 @@ public:
     /// which both protects the supply and puts a hard ceiling on battery draw.
     void setPowerBudgetPerStrip(uint32_t milliamps) { power_budget_ma_ = milliamps; }
 
+    /// A strip the show never draws but that shares the FastLED output with
+    /// the show's strips (the hotel sign's neon tube). FastLED's legacy ESP32
+    /// RMT driver only transmits once *every* registered controller has been
+    /// shown, so a strip shown on its own merely queues - and a frame that
+    /// shows only some strips splits the next batch mid-frame. Registered
+    /// here, it goes out at the end of every complete pass of the show's own
+    /// strips, at the fixed brightness given.
+    void addExternalController(CLEDController *controller, uint8_t brightness = 255)
+    {
+        external_controllers_.push_back({controller, brightness});
+    }
+
+    /// Re-send every strip's current buffer as one complete frame (externals
+    /// included). Use this instead of showing a single strip: the RMT driver
+    /// would hold a lone strip until the rest of the rig is shown. No-op while
+    /// a crossfade runs - its ticker re-sends every strip on its own.
+    void commitFrame();
+
+    /// Complete frames sent so far (wraps). Lets a sketch that drives an
+    /// external strip tell whether this loop already sent one.
+    uint32_t framesCommitted() const { return frames_committed_; }
+
     void apply_scene_updates(uint8_t brightness);
     void apply_scene_updates(uint16_t speed);
     void apply_scene_updates(LightScene &new_scene);
@@ -790,6 +812,17 @@ private:
     uint16_t transition_duration_ = 600;
     uint32_t power_budget_ma_ = 0;
     std::vector<CLEDController *> led_controllers_;
+    struct ExternalController
+    {
+        CLEDController *controller;
+        uint8_t brightness;
+    };
+    std::vector<ExternalController> external_controllers_;
+    // Shows of the show's own strips since the last complete pass; when it
+    // reaches led_controllers_.size() the externals are flushed.
+    size_t shows_in_pass_ = 0;
+    uint32_t frames_committed_ = 0;
+    void count_show_();
     LightScene active_scene_;
     bool scene_changed_;
     unsigned long last_render_time_;

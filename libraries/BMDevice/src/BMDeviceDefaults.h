@@ -265,7 +265,9 @@ public:
     size_t getAnimFrame(uint8_t index, uint8_t* blob, size_t maxLength) const;
     
     // Get current defaults
-    DeviceDefaults getCurrentDefaults();
+    // By reference: the struct carries three Strings and the strip table, and
+    // hot paths (sync service every 100 ms, every brightness write) read it.
+    const DeviceDefaults& getCurrentDefaults() const { return currentDefaults_; }
     
     // JSON operations
     String defaultsToJSON() const;

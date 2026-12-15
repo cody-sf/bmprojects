@@ -597,10 +597,6 @@ void BMDeviceDefaults::loadCustomPalettes() {
     }
 }
 
-DeviceDefaults BMDeviceDefaults::getCurrentDefaults() {
-    return currentDefaults_;
-}
-
 String BMDeviceDefaults::defaultsToJSON() const {
     StaticJsonDocument<1024> doc;
     

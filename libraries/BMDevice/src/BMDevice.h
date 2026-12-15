@@ -195,6 +195,11 @@ private:
     bool wasSubscribed_;
     // Last time a GPS-driven show was re-evaluated against the current fix
     unsigned long lastGpsShowRefresh_ = 0;
+    // Frame-time stats (BM_FRAME_STATS): render + LED output per loop pass.
+    uint32_t frameUsMax_ = 0;
+    uint64_t frameUsTotal_ = 0;
+    uint32_t frameCount_ = 0;
+    unsigned long frameStatsAt_ = 0;
 
     // Find-me strobe deadline (0 = not identifying)
     unsigned long identifyUntil_ = 0;
